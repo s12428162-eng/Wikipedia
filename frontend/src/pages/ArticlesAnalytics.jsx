@@ -4,7 +4,6 @@ import {
   FileText, Filter, Globe, Info, Layers, Pencil, Search, Trophy,
 } from 'lucide-react';
 import { articles, defaultWindow, languages, windows } from '../data/mockArticleAnalytics';
-import './ArticlesAnalytics.css';
 
 const initialFilters = { search: '', wiki: '', window: defaultWindow };
 const number = new Intl.NumberFormat('en-US');
