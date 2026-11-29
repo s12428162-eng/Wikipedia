@@ -7,7 +7,7 @@ export default function useLiveEvents(filters) {
     [paused, setPaused] = useState(false),
     [loading, setLoading] = useState(!mockMode),
     [error, setError] = useState(""),
-    [updated, setUpdated] = useState(mockMode ? Date.now() : null),
+  [updated, setUpdated] = useState(() => (mockMode ? Date.now() : null)),
     [pipeline, setPipeline] = useState({});
   const request = useRef(null);
   const refresh = useCallback(async () => {
@@ -47,22 +47,27 @@ export default function useLiveEvents(filters) {
       }
     }
   }, [filters]);
-  useEffect(() => {
-    if (!mockMode && !paused) refresh();
-    if (paused) return;
-    const timer = setInterval(
-      refresh,
-      Math.max(1000, Number(import.meta.env.VITE_POLL_INTERVAL) || 2500),
-    );
-    return () => clearInterval(timer);
-  }, [paused, refresh]);
-  useEffect(
-    () => () => {
-      request.current?.abort();
-      request.current = null;
-    },
-    [refresh],
+ 
+useEffect(() => {
+  if (paused) return;
+
+  let initialTimer = null;
+
+  if (!mockMode) {
+    initialTimer = setTimeout(refresh, 0);
+  }
+
+  const timer = setInterval(
+    refresh,
+    Math.max(1000, Number(import.meta.env.VITE_POLL_INTERVAL) || 2500),
   );
+
+  return () => {
+    if (initialTimer !== null) clearTimeout(initialTimer);
+    clearInterval(timer);
+  };
+}, [paused, refresh]);
+
   return {
     events,
     stats,
