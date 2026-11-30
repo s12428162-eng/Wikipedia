@@ -1,36 +1,43 @@
-import {
-  mockSummary,
-  mockLanguages,
-  mockBotHuman,
-  mockActivity,
-  mockEditors,
-} from "../data/dashboardMock";
+import { getData } from "./api.js";
 
-// Service layer prepared for future API integration.
-
+// Get dashboard summary
 export async function getSummary(range, signal) {
-  signal?.throwIfAborted();
-  return mockSummary(range);
+  return await getData("/dashboard/summary", {
+    params: { range },
+    signal,
+  });
 }
 
+// Get language statistics
 export async function getLanguages(range, signal) {
-  signal?.throwIfAborted();
-  return mockLanguages(range);
+  return await getData("/dashboard/languages", {
+    params: { range },
+    signal,
+  });
 }
 
+// Get bot vs human statistics
 export async function getBotHuman(range, signal) {
-  signal?.throwIfAborted();
-  return mockBotHuman(range);
+  return await getData("/dashboard/bot-human", {
+    params: { range },
+    signal,
+  });
 }
 
+// Get editing activity
 export async function getActivity(range, signal) {
-  signal?.throwIfAborted();
-  return mockActivity(range);
+  return await getData("/dashboard/activity", {
+    params: { range },
+    signal,
+  });
 }
 
+// Get estimated unique editors
 export async function getEditors(range, signal) {
-  signal?.throwIfAborted();
-  return mockEditors(range);
+  return await getData("/dashboard/editors", {
+    params: { range },
+    signal,
+  });
 }
 
 export const dashboardService = {
