@@ -128,6 +128,30 @@
 .hll-error-value { font-weight: 650; }
 .hll-chart-scroll:focus-visible, .hll-panel .table-scroll:focus-visible { outline: 2px solid #55aaff; outline-offset: 2px; }
 
+.hll-load-state { color: var(--hll-muted); font-size: .875rem; }
+.hll-load-state > :not(.sr-only) { display: inline-block; margin: 0 12px 8px 0; }
+.hll-alert { color: #fca5a5; }
+.hll-alert button { margin-left: 10px; padding: 4px 10px; border-radius: 6px; }
+.hll-controls > .hll-alert { flex-basis: 100%; }
+
+.hll-skeleton {
+  display: inline-block;
+  width: min(100%, 7ch);
+  height: .8em;
+  border-radius: 4px;
+  background: #283950;
+}
+.hll-rsd .hll-skeleton { padding: 0; border: 0; background: #514276; }
+.hll-bars dd .hll-skeleton { width: 100%; }
+.hll-note .hll-skeleton { width: 22ch; }
+.hll-chart-placeholder {
+  display: grid;
+  place-items: center;
+  height: max(125.05px, 20.5cqw - 7px);
+  color: var(--hll-muted);
+}
+.hll-chart-placeholder .hll-skeleton { width: 100%; height: 100%; }
+
 @container (max-width: 900px) {
   .hll-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
