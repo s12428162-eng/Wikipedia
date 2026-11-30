@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { dashboardService } from "../services/dashboardService";
+import dashboardService from "../services/dashboardService";
 import { TIME_RANGES } from "../data/dashboardMock";
 
 export default function useDashboard(initialRange = "Last Hour") {

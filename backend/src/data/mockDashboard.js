@@ -1,7 +1,7 @@
 const RANGES = {
-  "Last 15 Minutes": { seconds: 15 * 60, windows: 3 },
-  "Last Hour": { seconds: 60 * 60, windows: 12 },
-  "Last 24 Hours": { seconds: 24 * 60 * 60, windows: 288 },
+  "Last 15 Minutes": { seconds: 900, windows: 3 },
+  "Last Hour": { seconds: 3600, windows: 12 },
+  "Last 24 Hours": { seconds: 86400, windows: 288 },
 };
 
 const LANGUAGES = [
@@ -22,7 +22,7 @@ function seeded(n) {
   return x - Math.floor(x);
 }
 
-// Distribute integer values without negative counts.
+// Distribute integer values without negative counts
 function distribute(total, weights) {
   const weightSum = weights.reduce((sum, w) => sum + w, 0);
 
@@ -46,7 +46,7 @@ function distribute(total, weights) {
   return values;
 }
 
-// Generate consistent mock statistics.
+// Generate dashboard summary
 export function mockSummary(range) {
   const cfg = rangeConfig(range);
 
@@ -73,7 +73,7 @@ export function mockSummary(range) {
     (total / cfg.seconds).toFixed(2)
   );
 
-  // Simulated estimate, not an actual HLL++ result.
+  // Simulated estimate, not an actual HLL++ result
   const uniqueEditors = Math.round(total * 0.18);
 
   return {
@@ -87,12 +87,12 @@ export function mockSummary(range) {
   };
 }
 
-// Language statistics.
+// Language statistics
 export function mockLanguages(range) {
   return mockSummary(range).languages;
 }
 
-// Bot vs human statistics.
+// Bot vs human statistics
 export function mockBotHuman(range) {
   const summary = mockSummary(range);
 
@@ -103,7 +103,7 @@ export function mockBotHuman(range) {
   };
 }
 
-// Editing activity using 5-minute windows.
+// Editing activity using 5-minute windows
 export function mockActivity(range) {
   const cfg = rangeConfig(range);
   const summary = mockSummary(range);
@@ -139,7 +139,7 @@ export function mockActivity(range) {
   };
 }
 
-// Consistent simulated unique editor estimate.
+// Estimated unique editors
 export function mockEditors(range) {
   return {
     estimatedUniqueEditors:
@@ -147,7 +147,5 @@ export function mockEditors(range) {
   };
 }
 
-// Available time filters.
+// Available time filters
 export const TIME_RANGES = Object.keys(RANGES);
-
-// Future backend API endpoints.
