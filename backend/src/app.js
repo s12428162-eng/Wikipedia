@@ -1,11 +1,13 @@
-
 import express from "express";
 import cors from "cors";
 import "dotenv/config";
-import evaluationRoutes from "./modules/evaluation/evaluation.routes.js";
 
+import evaluationRoutes from "./modules/evaluation/evaluation.routes.js";
 import liveRoutes from "./modules/live/live.routes.js";
+import dashboardRoutes from "./modules/dashboard/dashboard.routes.js";
+
 import errorHandler from "./middleware/errorHandler.js";
+
 const app = express();
 
 app.use(cors({
@@ -29,16 +31,19 @@ app.get("/api/health", (req, res) => {
     });
 });
 
+// Module Routes
 app.use("/api/v1/hll", evaluationRoutes);
 app.use("/api/live", liveRoutes);
-// Module Routes
+app.use("/api/dashboard", dashboardRoutes);
 
+// Not Found Handler
 app.use((req, res) => {
     res.status(404).json({
         error: "Route not found"
     });
 });
 
-
+// Global Error Handler
 app.use(errorHandler);
+
 export default app;
