@@ -2,7 +2,8 @@
 import express from "express";
 import cors from "cors";
 import "dotenv/config";
-
+import liveRoutes from "./modules/live/live.routes.js";
+import errorHandler from "./middleware/errorHandler.js";
 const app = express();
 
 // Middleware
@@ -28,7 +29,7 @@ app.get("/api/health", (req, res) => {
         timestamp: new Date().toISOString()
     });
 });
-
+app.use("/api/live", liveRoutes);
 // Module Routes
 
 // Not Found Handler
@@ -38,4 +39,6 @@ app.use((req, res) => {
     });
 });
 
+
+app.use(errorHandler);
 export default app;
