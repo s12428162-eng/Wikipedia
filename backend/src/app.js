@@ -4,6 +4,8 @@ import cors from "cors";
 import "dotenv/config";
 import evaluationRoutes from "./modules/evaluation/evaluation.routes.js";
 
+import liveRoutes from "./modules/live/live.routes.js";
+import errorHandler from "./middleware/errorHandler.js";
 const app = express();
 
 app.use(cors({
@@ -28,6 +30,8 @@ app.get("/api/health", (req, res) => {
 });
 
 app.use("/api/v1/hll", evaluationRoutes);
+app.use("/api/live", liveRoutes);
+// Module Routes
 
 app.use((req, res) => {
     res.status(404).json({
@@ -35,4 +39,6 @@ app.use((req, res) => {
     });
 });
 
+
+app.use(errorHandler);
 export default app;
