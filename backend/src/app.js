@@ -5,6 +5,7 @@ import "dotenv/config";
 import evaluationRoutes from "./modules/evaluation/evaluation.routes.js";
 import liveRoutes from "./modules/live/live.routes.js";
 import dashboardRoutes from "./modules/dashboard/dashboard.routes.js";
+import articlesRoutes from "./modules/articles/articles.routes.js";
 
 import errorHandler from "./middleware/errorHandler.js";
 
@@ -35,6 +36,7 @@ app.get("/api/health", (req, res) => {
 app.use("/api/v1/hll", evaluationRoutes);
 app.use("/api/live", liveRoutes);
 app.use("/api/dashboard", dashboardRoutes);
+app.use("/api/articles", articlesRoutes);
 
 // Not Found Handler
 app.use((req, res) => {
