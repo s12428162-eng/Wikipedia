@@ -1,13 +1,20 @@
-import { getData } from './api.js';
+import axios from 'axios';
+
+const articlesApi = axios.create({ baseURL: '/api/articles' });
+
+async function getArticlesData(path, params, signal) {
+  const { data } = await articlesApi.get(path, { params, signal });
+  return data;
+}
 
 export function getTopArticles(params, signal) {
-  return getData('/articles/top', { params, signal });
+  return getArticlesData('/top', params, signal);
 }
 
 export function searchArticles(params, signal) {
-  return getData('/articles/search', { params, signal });
+  return getArticlesData('/search', params, signal);
 }
 
 export function getArticleTrends(params, signal) {
-  return getData('/articles/trends', { params, signal });
+  return getArticlesData('/trends', params, signal);
 }
