@@ -38,7 +38,11 @@ export default function useHllEvaluation(datasetSize) {
       } catch (error) {
         if (signal.aborted) return;
         controller.abort();
-        setLoad((previous) => ({ request, error, data: previous?.data }));
+       setLoad({
+    request,
+    error,
+    data: null
+});
       }
     }
 
@@ -64,8 +68,14 @@ export default function useHllEvaluation(datasetSize) {
       setSimulation({ result: data.result });
       refetch();
     } catch (error) {
-      if (!controller.signal.aborted) setSimulation({ error, datasetSize });
-    } finally {
+    if (!controller.signal.aborted) {
+        setSimulation({ error, datasetSize });
+
+        if (error.code === "NETWORK_ERROR" || error.status >= 500) {
+            refetch();
+        }
+    }
+} finally {
       activeSimulation.current = null;
     }
   }
