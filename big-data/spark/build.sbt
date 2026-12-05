@@ -1,0 +1,14 @@
+ThisBuild / scalaVersion := "2.12.18"
+ThisBuild / version := "1.0.0"
+
+lazy val root = (project in file("."))
+  .settings(
+    name := "WikiPulseSpark",
+
+    libraryDependencies ++= Seq(
+      "org.apache.spark" %% "spark-core" % "3.5.3",
+      "org.apache.spark" %% "spark-sql" % "3.5.3",
+      "org.apache.spark" %% "spark-sql-kafka-0-10" % "3.5.3",
+      "org.mongodb.spark" %% "mongo-spark-connector" % "10.7.0"
+    )
+  )

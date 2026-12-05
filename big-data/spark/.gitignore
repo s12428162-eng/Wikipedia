@@ -1,0 +1,19 @@
+# IntelliJ
+.idea/
+*.iml
+
+# Scala & sbt
+target/
+.bsp/
+.metals/
+.bloop/
+
+# Spark
+checkpoints/
+spark-warehouse/
+metastore_db/
+derby.log
+
+# Environment
+.env
+*.log
