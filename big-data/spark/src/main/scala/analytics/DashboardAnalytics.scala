@@ -19,9 +19,11 @@ object DashboardAnalytics {
       .select(
         col("window.start").as("windowStart"),
         col("window.end").as("windowEnd"),
+        unix_seconds(col("window.start")).as("timestamp"),
         col("code"),
         regexp_replace(regexp_extract(col("code"), "^(.+)wiki$", 1), "_", "-").as("language"),
         col("totalEdits"),
+        col("totalEdits").as("edits"),
         col("botEdits"),
         col("humanEdits"),
         col("unknownEditorEdits")
