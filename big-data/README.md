@@ -85,7 +85,9 @@ node replay.js
 
 Wikimedia EventStreams → Kafka Producer → Kafka → Spark Structured Streaming → MongoDB → Backend API → Dashboard
 
-Spark processing and MongoDB integration are the next development stages.
+The producer and replay tool both publish the same JSON format to `wikipedia-edits`. Each message contains the fields `id`, `title`, `user`, `wiki`, `bot`, `type`, `timestamp`, and `namespace`. `timestamp` is Wikimedia event time in Unix seconds. The Kafka record key combines the wiki and article title, and the producer retains only main-namespace Wikipedia edits.
+
+The Scala project under `spark/` provides the entry point and modules for ingestion, analytics, and storage. MongoDB is the handoff to the backend. The current backend dashboard API serves mock data and has no database reader.
 
 ## Stop Services
 
