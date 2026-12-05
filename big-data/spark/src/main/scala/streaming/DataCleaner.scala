@@ -4,6 +4,7 @@ import org.apache.spark.sql.{Column, DataFrame}
 import org.apache.spark.sql.functions._
 
 object DataCleaner {
+  private val latestEpochSecond = 253402300799L
   private val wikiPattern = "^([a-z]{2,}(?:[_-][a-z0-9]+)*)wiki$"
 
   private def nonBlank(value: Column): Column = {
@@ -27,5 +28,11 @@ object DataCleaner {
       .withColumn("language", regexp_replace(
         nonBlank(regexp_extract(col("wiki"), wikiPattern, 1)), "_", "-"
       ))
+      .filter(col("timestamp").between(1L, latestEpochSecond))
+      .withColumn("eventTime", timestamp_seconds(col("timestamp")))
+      .filter(
+        col("kafkaTimestamp").isNull ||
+          col("eventTime") <= col("kafkaTimestamp") + expr("INTERVAL 5 MINUTES")
+      )
   }
 }
