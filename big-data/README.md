@@ -85,7 +85,41 @@ node replay.js
 
 Wikimedia EventStreams → Kafka Producer → Kafka → Spark Structured Streaming → MongoDB → Backend API → Dashboard
 
-Spark processing and MongoDB integration are the next development stages.
+The producer and replay tool both publish the same JSON format to `wikipedia-edits`. Each message contains the fields `id`, `title`, `user`, `wiki`, `bot`, `type`, `timestamp`, and `namespace`. `timestamp` is Wikimedia event time in Unix seconds. The Kafka record key combines the wiki and article title, and the producer retains only main-namespace Wikipedia edits.
+
+The Scala project under `spark/` provides the entry point and modules for ingestion and analytics. Dashboard results are currently displayed in the console. MongoDB integration will be handled separately by the storage module. The current backend dashboard API serves mock data.
+
+### Run the Spark dashboard stream
+
+Use JDK 17 and sbt. Set `SPARK_CHECKPOINT_DIR` to an absolute path on persistent storage outside the repository.
+
+From `big-data/spark`, run the following commands in Windows PowerShell:
+
+```powershell
+$env:SPARK_CHECKPOINT_DIR = "$env:USERPROFILE\wikipulse-test-checkpoint"
+$env:JDK_JAVA_OPTIONS = "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED"
+sbt run
+```
+
+| Environment variable | Default |
+|---|---|
+| `SPARK_MASTER` | `local[*]` when Spark's master is unset |
+| `SPARK_CHECKPOINT_DIR` | Required. The console query uses the `dashboard-v1-console` subdirectory. |
+| `KAFKA_BOOTSTRAP_SERVERS` | `localhost:9092` |
+| `KAFKA_TOPIC` | `wikipedia-edits` |
+| `KAFKA_STARTING_OFFSETS` | `earliest` on a new checkpoint |
+| `KAFKA_MAX_OFFSETS_PER_TRIGGER` | Unset. Set a positive limit to bound catch-up batches. |
+
+The Spark Structured Streaming pipeline reads Wikipedia events from Kafka, parses JSON, cleans and filters events, and uses Dataset and DataFrame transformations to calculate dashboard statistics.
+
+Spark uses five-minute event-time windows and a two-minute watermark. Finalized windows are displayed in the console. The last window can remain open when input stops.
+
+The output includes overall and per-edition statistics, including `timestamp`, `windowStart`, `windowEnd`, `totalEdits`, `edits`, `botEdits`, `humanEdits`, and `unknownEditorEdits`.
+
+Checkpointing allows the streaming query to resume its offsets and window state. Use separate checkpoint roots for independent runs.
+
+MongoDB storage and integration will be handled separately by the storage module. HLL++ results will be integrated once the HLL++ module is ready.
+
 
 ## Stop Services
 
