@@ -1,74 +1,107 @@
-import { articles, defaultWindow, windows } from "../../data/mockArticles.js";
+import { getArticleStats } from "../../config/database.js";
 
 const MAX_LIMIT = 100;
+const WINDOW_FORMAT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
 function requestError(message, statusCode = 400) {
-  const error = new Error(message);
-  error.statusCode = statusCode;
-  return error;
+  return Object.assign(new Error(message), { statusCode });
 }
 
 function readText(value, name) {
-  if (typeof value !== "string") {
-    throw requestError(`Invalid ${name}`);
-  }
-
-  return value.trim().toLowerCase();
-}
-
-function readInteger(value, name, min, max) {
-  const number = typeof value === "string" && /^\d+$/.test(value.trim())
-    ? Number(value)
-    : NaN;
-
-  if (!Number.isInteger(number) || number < min || number > max) {
-    throw requestError(`Invalid ${name}: expected an integer from ${min} to ${max}`);
-  }
-
-  return number;
+  if (typeof value !== "string") throw requestError(`Invalid ${name}`);
+  return value.trim();
 }
 
 function readWiki(value = "") {
-  const wiki = readText(value, "wiki");
+  const wiki = readText(value, "wiki").toLowerCase();
   return wiki === "all" ? "" : wiki;
 }
 
-function getRankedArticles(query, search, defaultLimit) {
+function readLimit(value, defaultLimit) {
+  const limit = typeof value === "string" && /^\d+$/.test(value.trim()) ? Number(value) : NaN;
+  if (value === undefined) return defaultLimit;
+  if (!Number.isInteger(limit) || limit < 1 || limit > MAX_LIMIT) {
+    throw requestError(`Invalid limit: expected an integer from 1 to ${MAX_LIMIT}`);
+  }
+  return limit;
+}
+
+function titlePattern(value, exact = false) {
+  const escaped = value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(exact ? `^${escaped}$` : escaped, "i");
+}
+
+async function getWindows(collection) {
+  const windows = await collection.aggregate([
+    { $group: { _id: "$windowStart", end: { $max: "$windowEnd" } } },
+    { $sort: { _id: 1 } },
+  ]).toArray();
+  return windows.map(({ _id, end }, index) => ({ index, start: _id.toISOString(), end: end.toISOString() }));
+}
+
+function selectWindow(windows, value) {
+  if (value === undefined) return windows.at(-1) ?? null;
+  const key = readText(value, "window");
+  if (/^\d+$/.test(key) && windows[Number(key)]) return windows[Number(key)];
+  if (WINDOW_FORMAT.test(key)) {
+    const window = windows.find(({ start }) => start === key);
+    if (window) return window;
+  }
+  throw requestError("Invalid window: select an available time window");
+}
+
+async function getRankedArticles(query, search, defaultLimit) {
   const wiki = readWiki(query.wiki);
-  const windowIndex = readInteger(query.window ?? String(defaultWindow), "window", 0, windows.length - 1);
-  const limit = readInteger(query.limit ?? String(defaultLimit), "limit", 1, MAX_LIMIT);
-  const matches = articles.filter((article) =>
-    (!wiki || article.wiki === wiki) && article.title.toLowerCase().includes(search)
-  );
+  const limit = readLimit(query.limit, defaultLimit);
+  const collection = getArticleStats();
+  const [windows, wikis] = await Promise.all([getWindows(collection), collection.distinct("wiki")]);
+  wikis.sort();
 
-  const ranked = matches
-    .map(({ title, wiki, chartTitle, edits }) => ({ title, wiki, chartTitle, total: edits[windowIndex] }))
-    .sort((a, b) => b.total - a.total || a.title.localeCompare(b.title));
+  const window = selectWindow(windows, query.window);
+  if (!window) {
+    return { articles: [], total: 0, window, totalEdits: 0, previousTotalEdits: null, windows, wikis };
+  }
 
-  const totalEditsFor = (index) => {
-    if (wiki || search) {
-      return matches.reduce((sum, article) => sum + article.edits[index], 0);
-    }
+  const previous = windows[window.index - 1];
+  const start = new Date(window.start);
+  const starts = previous ? [start, new Date(previous.start)] : [start];
+  const match = { windowStart: { $in: starts } };
+  if (wiki) match.wiki = wiki;
+  if (search) match.title = titlePattern(search);
 
-    return windows[index].total;
-  };
-
-  const { start, end } = windows[windowIndex];
+  const [{ rows, totals }] = await collection.aggregate([
+    { $match: match },
+    { $facet: {
+      rows: [
+        { $match: { windowStart: start } },
+        { $sort: { edits: -1, title: 1, wiki: 1 } },
+        { $limit: limit },
+        { $project: { _id: 0, title: 1, wiki: 1, total: "$edits" } },
+      ],
+      totals: [
+        { $group: { _id: "$windowStart", articles: { $sum: 1 }, edits: { $sum: "$edits" } } },
+      ],
+    } },
+  ]).toArray();
+  const byStart = new Map(totals.map(({ _id, ...counts }) => [_id.toISOString(), counts]));
+  const counts = byStart.get(window.start);
 
   return {
-    articles: ranked.slice(0, limit).map((article, index) => ({ ...article, rank: index + 1 })),
-    total: matches.length,
-    window: { index: windowIndex, start, end },
-    totalEdits: totalEditsFor(windowIndex),
-    previousTotalEdits: windowIndex > 0 ? totalEditsFor(windowIndex - 1) : null,
+    articles: rows.map((row, index) => ({ ...row, chartTitle: row.title, rank: index + 1 })),
+    total: counts?.articles ?? 0,
+    window,
+    totalEdits: counts?.edits ?? 0,
+    previousTotalEdits: previous ? (byStart.get(previous.start)?.edits ?? 0) : null,
+    windows,
+    wikis,
   };
 }
 
-export async function getTopArticles(query = {}) {
+export function getTopArticles(query = {}) {
   return getRankedArticles(query, "", 10);
 }
 
-export async function searchArticles(query = {}) {
+export function searchArticles(query = {}) {
   const search = readText(query.search ?? "", "search");
   return getRankedArticles(query, search, MAX_LIMIT);
 }
@@ -76,28 +109,31 @@ export async function searchArticles(query = {}) {
 export async function getArticleTrends(query = {}) {
   const title = readText(query.title ?? "", "title");
   const wiki = readWiki(query.wiki);
+  if (!title) throw requestError("Article title is required");
 
-  if (!title) {
-    throw requestError("Article title is required");
-  }
+  const collection = getArticleStats();
+  const match = { title: titlePattern(title, true) };
+  if (wiki) match.wiki = wiki;
+  const [windows, matches] = await Promise.all([
+    getWindows(collection),
+    collection.aggregate([
+      { $match: match },
+      { $group: {
+        _id: { wiki: "$wiki", title: "$title" },
+        points: { $push: { start: "$windowStart", edits: "$edits" } },
+      } },
+      { $limit: 2 },
+    ]).toArray(),
+  ]);
 
-  const matches = articles.filter((article) =>
-    article.title.toLowerCase() === title && (!wiki || article.wiki === wiki)
-  );
-
-  if (matches.length === 0) {
-    throw requestError("Article not found", 404);
-  }
-
+  if (matches.length === 0) throw requestError("Article not found", 404);
   if (matches.length > 1) {
-    throw requestError("Wiki is required for this article title");
+    throw requestError("Multiple matches. Provide the wiki and exact article title.");
   }
-
   const [article] = matches;
-
+  const editsByStart = new Map(article.points.map(({ start, edits }) => [start.toISOString(), edits]));
   return {
-    title: article.title,
-    wiki: article.wiki,
-    points: windows.map(({ start, end }, index) => ({ start, end, edits: article.edits[index] })),
+    ...article._id,
+    points: windows.map(({ start, end }) => ({ start, end, edits: editsByStart.get(start) ?? 0 })),
   };
 }
