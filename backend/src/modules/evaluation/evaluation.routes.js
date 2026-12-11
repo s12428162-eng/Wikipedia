@@ -10,55 +10,80 @@ import {
     memorySummary,
     sendEvaluationResponse,
 } from "./evaluation.controller.js";
+
 import {
-    createRateLimitError,
     initializeEvaluationState,
     isEvaluationError,
 } from "./evaluation.service.js";
 
-function createRateLimiter({ max, windowMs }) {
-    const now = Date.now;
-    let resetAt = 0;
-    let used = 0;
-
-    return function limitSimulation(req, res, next) {
-        const timestamp = now();
-        if (timestamp >= resetAt) {
-            resetAt = timestamp + windowMs;
-            used = 0;
-        }
-        if (used >= max) {
-            const retryAfterSeconds = Math.ceil((resetAt - timestamp) / 1000);
-            res.set("Retry-After", String(retryAfterSeconds));
-            return next(createRateLimitError(retryAfterSeconds));
-        }
-        used += 1;
-        return next();
-    };
-}
+// ==============================
+// Error Handling
+// ==============================
 
 function handleEvaluationError(error, req, res, next) {
-    if (!isEvaluationError(error) || res.headersSent) return next(error);
-    return sendEvaluationResponse(res, { status: error.status, error });
+
+    if (res.headersSent) {
+        return next(error);
+    }
+
+    if (isEvaluationError(error)) {
+
+        return sendEvaluationResponse(res, {
+            status: error.status,
+            error
+        });
+    }
+
+    console.error("HLL Evaluation Error:", error);
+
+    return sendEvaluationResponse(res, {
+        status: 500,
+        error: {
+            code: "EVALUATION_INTERNAL_ERROR",
+            message: "Unable to retrieve evaluation results."
+        }
+    });
 }
 
-export function createEvaluationRouter(env = process.env) {
-    const router = Router();
-    const state = initializeEvaluationState({ env });
-    const simulateRateLimit = createRateLimiter({ max: state.config.rateLimit, windowMs: 60_000 });
+// ==============================
+// Evaluation Router
+// ==============================
 
-    router.use(function attachEvaluationState(req, res, next) {
+export function createEvaluationRouter(env = process.env) {
+
+    const router = Router();
+
+    const state = initializeEvaluationState({ env });
+
+    router.use((req, res, next) => {
+
         res.locals.evaluationState = state;
+
         next();
     });
 
+    // Evaluation Summary
     router.get("/evaluation", evaluationSummary);
+
+    // All Evaluation Results
     router.get("/evaluation/results", evaluationResults);
-    router.post("/evaluation/simulate", simulateRateLimit, evaluationSimulation);
+
+    // Disabled Mock Simulation
+    router.post("/evaluation/simulate", evaluationSimulation);
+
+    // Accuracy Chart
     router.get("/accuracy", accuracyChart);
+
+    // Accuracy by Dataset Size
     router.get("/accuracy/:datasetSize", accuracyPoint);
+
+    // Memory Comparison
     router.get("/memory", memorySummary);
+
+    // Execution Time Comparison
     router.get("/execution-time", executionTimeSummary);
+
+    // Error Handler
     router.use(handleEvaluationError);
 
     return router;

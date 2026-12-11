@@ -1,95 +1,161 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useState } from "react";
+
 import {
-  getAccuracy, getEvaluation, getEvaluationResults, getExecutionTime, getMemory, simulateEvaluation,
-} from '../services/hllApi';
+    getAccuracy,
+    getEvaluation,
+    getEvaluationResults,
+    getExecutionTime,
+    getMemory
+} from "../services/hllApi";
 
 export default function useHllEvaluation(datasetSize) {
-  const [revision, setRevision] = useState(0);
-  const [load, setLoad] = useState(null);
-  const [simulation, setSimulation] = useState(null);
-  const activeSimulation = useRef(null);
-  const request = useMemo(() => ({ datasetSize, revision }), [datasetSize, revision]);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    const { signal } = controller;
-    const { datasetSize } = request;
+    const [data, setData] = useState(null);
 
-    async function loadEvaluation() {
-      try {
-        const [summary, results, accuracy, memory, executionTime] = await Promise.all([
-          getEvaluation(datasetSize, signal),
-          getEvaluationResults(datasetSize, signal),
-          getAccuracy(signal),
-          getMemory(datasetSize, signal),
-          getExecutionTime(datasetSize, signal),
-        ]);
-        if (signal.aborted) return;
-        setLoad({
-          request,
-          data: {
-            summary: summary.data,
-            results: results.data,
-            accuracy,
-            memory: memory.data,
-            executionTime: executionTime.data,
-          },
-        });
-      } catch (error) {
-        if (signal.aborted) return;
-        controller.abort();
-       setLoad({
-    request,
-    error,
-    data: null
-});
-      }
-    }
+    const [loading, setLoading] = useState(true);
 
-    loadEvaluation();
-    return () => controller.abort();
-  }, [request]);
+    const [error, setError] = useState(null);
 
-  useEffect(() => () => activeSimulation.current?.abort(), []);
+    const [revision, setRevision] = useState(0);
 
-  function refetch() {
-    setRevision((previous) => previous + 1);
-  }
+    const [availableSizes, setAvailableSizes] = useState([]);
 
-  async function simulate() {
-    if (activeSimulation.current) return;
-    const controller = new AbortController();
-    activeSimulation.current = controller;
-    setSimulation({ running: true });
+    const [allowedSizes, setAllowedSizes] = useState([
+        1000,
+        5000,
+        10000,
+        25000,
+        50000
+    ]);
 
-    try {
-      const { data } = await simulateEvaluation(datasetSize, controller.signal);
-      if (controller.signal.aborted) return;
-      setSimulation({ result: data.result });
-      refetch();
-    } catch (error) {
-    if (!controller.signal.aborted) {
-        setSimulation({ error, datasetSize });
+    useEffect(() => {
 
-        if (error.code === "NETWORK_ERROR" || error.status >= 500) {
-            refetch();
+        const controller = new AbortController();
+
+        const { signal } = controller;
+
+        async function loadEvaluation() {
+
+            setLoading(true);
+
+            setError(null);
+
+            setData(null);
+
+            try {
+
+                // Load available experiments and accuracy chart
+
+                const [results, accuracy] = await Promise.all([
+                    getEvaluationResults(datasetSize, signal),
+                    getAccuracy(signal)
+                ]);
+
+                if (signal.aborted) return;
+
+                const sizes =
+                    results.meta?.availableSizes ??
+                    results.data.map((row) => row.events);
+
+                setAvailableSizes(sizes);
+
+                if (results.meta?.allowedSizes) {
+
+                    setAllowedSizes(
+                        results.meta.allowedSizes
+                    );
+                }
+
+                // Handle unavailable dataset sizes
+
+                if (!sizes.includes(datasetSize)) {
+
+                    setData({
+                        summary: null,
+                        results: results.data,
+                        accuracy,
+                        memory: null,
+                        executionTime: null
+                    });
+
+                    return;
+                }
+
+                // Load selected experiment
+
+                const [
+                    summary,
+                    memory,
+                    executionTime
+                ] = await Promise.all([
+
+                    getEvaluation(datasetSize, signal),
+
+                    getMemory(datasetSize, signal),
+
+                    getExecutionTime(datasetSize, signal)
+                ]);
+
+                if (signal.aborted) return;
+
+                setData({
+
+                    summary: summary.data,
+
+                    results: results.data,
+
+                    accuracy,
+
+                    memory: memory.data,
+
+                    executionTime: executionTime.data
+                });
+
+            } catch (error) {
+
+                if (signal.aborted) return;
+
+                setError(error);
+
+                setData(null);
+
+            } finally {
+
+                if (!signal.aborted) {
+
+                    setLoading(false);
+                }
+            }
         }
-    }
-} finally {
-      activeSimulation.current = null;
-    }
-  }
 
-  const loading = load?.request !== request;
-  return {
-    data: load?.data,
-    loading,
-    error: loading ? null : load.error,
-    running: simulation?.running ?? false,
-    simulationError: simulation?.datasetSize === datasetSize ? simulation.error : null,
-    simulationUpdated: !loading && !load.error && Boolean(simulation?.result) &&
-      simulation.result.id === load.data.summary.result.id,
-    simulate,
-    refetch,
-  };
+        loadEvaluation();
+
+        return () => controller.abort();
+
+    }, [datasetSize, revision]);
+
+    // Refresh results from MongoDB
+
+    function refetch() {
+
+        setRevision((previous) => previous + 1);
+    }
+
+    return {
+
+        data,
+
+        loading,
+
+        error,
+
+        availableSizes,
+
+        allowedSizes,
+
+        refetch,
+
+        isDatasetAvailable:
+            availableSizes.includes(datasetSize)
+    };
 }

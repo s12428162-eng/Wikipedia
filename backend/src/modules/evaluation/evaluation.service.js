@@ -1,10 +1,33 @@
-import { randomUUID } from "node:crypto";
-import defaultSeedData from "../../data/mockEvaluation.js";
+import { MongoClient } from "mongodb";
 
 const evaluationErrorMarker = Symbol("EvaluationError");
 
-export function createEvaluationError({ code, status, message, details, name = "EvaluationError" }) {
-    return Object.assign(Error(message), { name, status, code, details, [evaluationErrorMarker]: true });
+const supportedSizes = [
+    1000,
+    5000,
+    10000,
+    25000,
+    50000
+];
+
+// ==============================
+// Error Handling
+// ==============================
+
+export function createEvaluationError({
+    code,
+    status,
+    message,
+    details,
+    name = "EvaluationError"
+}) {
+    return Object.assign(Error(message), {
+        name,
+        status,
+        code,
+        details,
+        [evaluationErrorMarker]: true
+    });
 }
 
 export function createValidationError(message, details) {
@@ -12,8 +35,7 @@ export function createValidationError(message, details) {
         status: 400,
         code: "EVALUATION_VALIDATION_ERROR",
         message,
-        details,
-        name: "EvaluationValidationError",
+        details
     });
 }
 
@@ -22,8 +44,7 @@ export function createNotFoundError(datasetSize) {
         status: 404,
         code: "EVALUATION_NOT_FOUND",
         message: "No evaluation data for this dataset size.",
-        details: { datasetSize },
-        name: "EvaluationNotFoundError",
+        details: { datasetSize }
     });
 }
 
@@ -31,9 +52,8 @@ export function createRateLimitError(retryAfterSeconds) {
     return createEvaluationError({
         status: 429,
         code: "EVALUATION_RATE_LIMITED",
-        message: "Simulation rate limit exceeded.",
-        details: { retryAfterSeconds },
-        name: "EvaluationRateLimitError",
+        message: "Rate limit exceeded.",
+        details: { retryAfterSeconds }
     });
 }
 
@@ -41,163 +61,415 @@ export function isEvaluationError(error) {
     return error?.[evaluationErrorMarker] === true;
 }
 
-export function loadEvaluationConfig(env) {
-    const supportedSizes = [10000, 25000, 40000, 50000, 60000, 80000, 100000];
-    const configuredSizes = env.EVAL_ALLOWED_SIZES?.split(",").map(Number);
-    const allowedSizes = configuredSizes?.every((size) => supportedSizes.includes(size))
-        ? supportedSizes.filter((size) => configuredSizes.includes(size))
-        : supportedSizes;
-    const rsd = Number(env.EVAL_RSD);
-    const rateLimit = Number(env.EVAL_SIMULATE_RATE_LIMIT);
+// ==============================
+// Configuration
+// ==============================
 
+export function loadEvaluationConfig(env = process.env) {
     return {
-        allowedSizes,
-        defaultSize: allowedSizes.at(-1),
-        chartSizes: [10000, 25000, 40000, 60000, 80000, 100000],
-        rsd: rsd > 0 && rsd <= 1 ? rsd : 0.05,
-        rateLimit: Number.isSafeInteger(rateLimit) && rateLimit > 0 ? rateLimit : 10,
+        allowedSizes: supportedSizes,
+        defaultSize: 1000,
+        chartSizes: supportedSizes,
+        rsd: 0.05,
+        rateLimit: 10
     };
 }
 
-export function initializeEvaluationState({ env = process.env, seedData = defaultSeedData, random } = {}) {
+// ==============================
+// MongoDB Connection
+// ==============================
+
+export function initializeEvaluationState({
+    env = process.env
+} = {}) {
+
     const config = loadEvaluationConfig(env);
-    const records = seedData
-        .filter(({ datasetSize }) => config.allowedSizes.includes(datasetSize))
-        .map((record) => ({
-            ...record,
-            rsd: config.rsd,
-            relativeError: relativeError(record.exactCount, record.approxCount),
-        }));
-    const recordsBySize = Reflect.construct(Map, [records.map((record) => [record.datasetSize, record])]);
-    return { config, recordsBySize, random };
-}
 
-async function findBySize(recordsBySize, datasetSize) {
-    const record = recordsBySize.get(datasetSize);
-    return record && { ...record };
-}
+    const client = new MongoClient(
+        env.MONGODB_URI || "mongodb://localhost:27017",
+        {
+            serverSelectionTimeoutMS: 5000
+        }
+    );
 
-async function listResults(recordsBySize) {
-    return Array.from(recordsBySize.values(), (record) => ({ ...record }));
-}
+    const database = client.db(
+        env.MONGODB_DATABASE || "wikipulse"
+    );
 
-async function saveResult(recordsBySize, record) {
-    recordsBySize.set(record.datasetSize, { ...record });
-}
-
-function relativeError(exact, approximate) {
-    return Math.abs(approximate - exact) / exact * 100;
-}
-
-function memoryReduction(exactMemory, hllMemory) {
-    return (1 - hllMemory / exactMemory) * 100;
-}
-
-function speedup(exactTime, hllTime) {
-    return (1 - hllTime / exactTime) * 100;
-}
-
-export function createEvaluationRandom(seed) {
-    if (seed === undefined) return Math.random;
-
-    let state = 2166136261;
-    for (const character of String(seed)) {
-        state = Math.imul(state ^ character.charCodeAt(0), 16777619);
-    }
-
-    return function nextRandom() {
-        state = (state + 0x6d2b79f5) | 0;
-        let mixed = Math.imul(state ^ (state >>> 15), state | 1);
-        mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61);
-        return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
-    };
-}
-
-async function runSimulation({ datasetSize, seed, rsd }, random) {
-    const nextRandom = seed === undefined && random !== undefined ? random : createEvaluationRandom(seed);
-    function vary(value) {
-        return value * (0.97 + nextRandom() * 0.06);
-    }
-    const scale = datasetSize / 100000;
-    const exactCount = Math.round(vary(datasetSize * 0.248));
-    const adjustment = Math.round(exactCount * (0.01 + nextRandom() * 0.015));
-    const approxCount = exactCount + (nextRandom() < 0.5 ? -adjustment : adjustment);
-    const exactRuntimeSec = vary(2.8 * scale);
+    const collection = database.collection(
+        "hll_evaluation"
+    );
 
     return {
-        id: randomUUID(),
-        datasetSize,
-        exactCount,
-        approxCount,
-        relativeError: relativeError(exactCount, approxCount),
-        exactRuntimeSec,
-        hllRuntimeSec: vary(exactRuntimeSec * 0.32),
-        exactMemoryMB: vary(18.4 * scale),
-        hllMemoryMB: vary(0.12),
-        rsd,
-        createdAt: Reflect.construct(Date, []).toISOString(),
+        config,
+        client,
+        collection
     };
 }
 
-async function requireResult(recordsBySize, datasetSize) {
-    const result = await findBySize(recordsBySize, datasetSize);
-    if (!result) throw createNotFoundError(datasetSize);
+// ==============================
+// Normalize MongoDB Records
+// ==============================
+
+function optionalNumber(value) {
+
+    if (value === null || value === undefined) {
+        return null;
+    }
+
+    const number = Number(value);
+
+    return Number.isFinite(number)
+        ? number
+        : null;
+}
+
+function normalizeRecord(record) {
+
+    if (!record) return null;
+
+    return {
+        id: String(record._id),
+
+        datasetSize: Number(record.datasetSize),
+
+        exactCount: Number(record.exactCount),
+
+        approxCount: Number(record.approxCount),
+
+        relativeError: Number(record.relativeError),
+
+        exactRuntimeSec: Number(record.exactRuntimeSec),
+
+        hllRuntimeSec: Number(record.hllRuntimeSec),
+
+        // Measured Spark execution memory
+        exactMemoryMB: Number(record.exactMemoryMB),
+
+        hllMemoryMB: Number(record.hllMemoryMB),
+
+        memoryMetric: record.memoryMetric,
+
+        memoryUnit: record.memoryUnit,
+
+        // Estimated algorithm state payload
+        exactStateBytes: optionalNumber(
+            record.exactStateBytes
+        ),
+
+        hllStateBytes: optionalNumber(
+            record.hllStateBytes
+        ),
+
+        stateMemoryUnit: record.stateMemoryUnit ?? null,
+
+        stateMemoryMetric: record.stateMemoryMetric ?? null,
+
+        exactStateMetric: record.exactStateMetric ?? null,
+
+        hllStateMetric: record.hllStateMetric ?? null,
+
+        // Benchmark configuration
+        runtimeMetric: record.runtimeMetric,
+
+        repetitions: record.repetitions,
+
+        rsd: Number(record.rsd),
+
+        createdAt: record.createdAt
+    };
+}
+
+// ==============================
+// Database Queries
+// ==============================
+
+async function findBySize(collection, datasetSize) {
+
+    const record = await collection.findOne({
+        _id: `hll-${datasetSize}`,
+        datasetSize
+    });
+
+    return normalizeRecord(record);
+}
+
+async function listResults(collection) {
+
+    const records = await collection
+        .find({
+            datasetSize: {
+                $in: supportedSizes
+            }
+        })
+        .sort({ datasetSize: 1 })
+        .toArray();
+
+    return records.map(normalizeRecord);
+}
+
+async function requireResult(collection, datasetSize) {
+
+    const result = await findBySize(
+        collection,
+        datasetSize
+    );
+
+    if (!result) {
+        throw createNotFoundError(datasetSize);
+    }
+
     return result;
 }
 
+// ==============================
+// Calculations
+// ==============================
+
+function reductionPercent(exact, approximate) {
+
+    if (
+        !Number.isFinite(exact) ||
+        !Number.isFinite(approximate) ||
+        exact <= 0 ||
+        approximate < 0
+    ) {
+        return null;
+    }
+
+    return (1 - approximate / exact) * 100;
+}
+
+function calculateBars(exact, approximate) {
+
+    if (
+        !Number.isFinite(exact) ||
+        !Number.isFinite(approximate) ||
+        exact < 0 ||
+        approximate < 0
+    ) {
+        return {
+            exact: null,
+            hll: null
+        };
+    }
+
+    const maximum = Math.max(exact, approximate);
+
+    if (maximum === 0) {
+        return {
+            exact: 0,
+            hll: 0
+        };
+    }
+
+    return {
+        exact: exact / maximum * 100,
+        hll: approximate / maximum * 100
+    };
+}
+
 function withKpis(result) {
+
     return {
         result,
-        memoryReduction: memoryReduction(result.exactMemoryMB, result.hllMemoryMB),
+
+        memoryReduction: reductionPercent(
+            result.exactMemoryMB,
+            result.hllMemoryMB
+        ),
+
+        stateReduction: reductionPercent(
+            result.exactStateBytes,
+            result.hllStateBytes
+        )
     };
 }
 
-export async function getEvaluationSummary({ recordsBySize }, datasetSize) {
-    return withKpis(await requireResult(recordsBySize, datasetSize));
+// ==============================
+// Evaluation Summary
+// ==============================
+
+export async function getEvaluationSummary(
+    { collection },
+    datasetSize
+) {
+
+    const result = await requireResult(
+        collection,
+        datasetSize
+    );
+
+    return withKpis(result);
 }
 
-export async function getEvaluationResults({ recordsBySize }) {
-    const results = await listResults(recordsBySize);
-    return results.toSorted((left, right) => left.datasetSize - right.datasetSize);
+// ==============================
+// Evaluation Results
+// ==============================
+
+export async function getEvaluationResults(
+    { collection }
+) {
+
+    return listResults(collection);
 }
 
-export async function simulateEvaluation({ recordsBySize, config, random }, input) {
-    const result = await runSimulation({ ...input, rsd: config.rsd }, random);
-    const summary = withKpis(result);
-    await saveResult(recordsBySize, result);
-    return summary;
+// ==============================
+// Accuracy Chart
+// ==============================
+
+export async function getAccuracyChart(
+    { collection, config }
+) {
+
+    const points = await listResults(collection);
+
+    return {
+        points,
+        rsd: config.rsd
+    };
 }
 
-export async function getAccuracyChart({ recordsBySize, config: { chartSizes, rsd } }) {
-    const results = await listResults(recordsBySize);
-    const bySize = Reflect.construct(Map, [results.map((result) => [result.datasetSize, result])]);
-    const points = chartSizes.flatMap((size) => bySize.has(size) ? [bySize.get(size)] : []);
-    return { points, rsd };
+export async function getAccuracyPoint(
+    { collection },
+    datasetSize
+) {
+
+    return requireResult(
+        collection,
+        datasetSize
+    );
 }
 
-export async function getAccuracyPoint({ recordsBySize, config: { chartSizes } }, datasetSize) {
-    if (!chartSizes.includes(datasetSize)) throw createNotFoundError(datasetSize);
-    return requireResult(recordsBySize, datasetSize);
-}
+// ==============================
+// Memory Summary
+// ==============================
 
-export async function getMemorySummary({ recordsBySize }, datasetSize) {
-    const { exactMemoryMB, hllMemoryMB } = await requireResult(recordsBySize, datasetSize);
+export async function getMemorySummary(
+    { collection },
+    datasetSize
+) {
+
+    const result = await requireResult(
+        collection,
+        datasetSize
+    );
+
+    // Measured Spark execution memory
+    const exactMB = result.exactMemoryMB;
+    const hllMB = result.hllMemoryMB;
+
+    const bars = calculateBars(
+        exactMB,
+        hllMB
+    );
+
+    // Estimated algorithm state payload
+    const exactStateBytes = result.exactStateBytes;
+    const hllStateBytes = result.hllStateBytes;
+
+    const stateBars = calculateBars(
+        exactStateBytes,
+        hllStateBytes
+    );
+
     return {
         datasetSize,
-        exactMB: exactMemoryMB,
-        hllMB: hllMemoryMB,
-        reductionPercent: memoryReduction(exactMemoryMB, hllMemoryMB),
-        hllBarPercent: hllMemoryMB / exactMemoryMB * 100,
+
+        // Existing execution memory fields
+        exactMB,
+
+        hllMB,
+
+        reductionPercent: reductionPercent(
+            exactMB,
+            hllMB
+        ),
+
+        exactBarPercent: bars.exact,
+
+        hllBarPercent: bars.hll,
+
+        memoryMetric: result.memoryMetric,
+
+        memoryUnit: result.memoryUnit,
+
+        // New state payload fields
+        exactStateBytes,
+
+        hllStateBytes,
+
+        stateReductionPercent: reductionPercent(
+            exactStateBytes,
+            hllStateBytes
+        ),
+
+        exactStateBarPercent: stateBars.exact,
+
+        hllStateBarPercent: stateBars.hll,
+
+        stateMemoryUnit: result.stateMemoryUnit,
+
+        stateMemoryMetric: result.stateMemoryMetric,
+
+        exactStateMetric: result.exactStateMetric,
+
+        hllStateMetric: result.hllStateMetric
     };
 }
 
-export async function getExecutionTimeSummary({ recordsBySize }, datasetSize) {
-    const { exactRuntimeSec, hllRuntimeSec } = await requireResult(recordsBySize, datasetSize);
+// ==============================
+// Execution Time Summary
+// ==============================
+
+export async function getExecutionTimeSummary(
+    { collection },
+    datasetSize
+) {
+
+    const result = await requireResult(
+        collection,
+        datasetSize
+    );
+
+    const exactSeconds = result.exactRuntimeSec;
+    const hllSeconds = result.hllRuntimeSec;
+
+    const bars = calculateBars(
+        exactSeconds,
+        hllSeconds
+    );
+
     return {
         datasetSize,
-        exactSeconds: exactRuntimeSec,
-        hllSeconds: hllRuntimeSec,
-        fasterPercent: speedup(exactRuntimeSec, hllRuntimeSec),
-        hllBarPercent: hllRuntimeSec / exactRuntimeSec * 100,
+
+        exactSeconds,
+
+        hllSeconds,
+
+        fasterPercent: reductionPercent(
+            exactSeconds,
+            hllSeconds
+        ),
+
+        exactBarPercent: bars.exact,
+
+        hllBarPercent: bars.hll
     };
+}
+
+// ==============================
+// Disable Mock Simulation
+// ==============================
+
+export async function simulateEvaluation() {
+
+    throw createEvaluationError({
+        status: 501,
+
+        code: "SIMULATION_DISABLED",
+
+        message:
+            "Evaluation results are generated by Apache Spark and stored in MongoDB."
+    });
 }
