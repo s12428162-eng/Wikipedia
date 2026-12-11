@@ -6,7 +6,7 @@ object Main {
   def main(args: Array[String]): Unit = {
     val checkpoint = SparkConfig.dashboardCheckpoint()
     val spark = SparkConfig.session()
-    spark.sparkContext.setLogLevel("WARN")
+
     try {
       val messages = KafkaReader.read(spark)
       val events = WikipediaEvent.asDataset(DataCleaner.clean(EventSchema.parse(messages)))

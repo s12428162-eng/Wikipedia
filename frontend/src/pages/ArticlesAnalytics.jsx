@@ -1,14 +1,12 @@
 import { useEffect, useState } from 'react';
 import {
   ArrowDown, ArrowDownUp, ArrowUp, CalendarDays, ChevronDown, Clock3, Files,
-  FileText, Filter, Globe, Info, Pencil, Search, Trophy,
+  FileText, Filter, Globe, Info, Layers, Pencil, Search, Trophy,
 } from 'lucide-react';
+import { defaultWindow, languages, windows } from '../data/articleFilters';
 import { getArticleTrends, getTopArticles, searchArticles } from '../services/articlesService';
 
-const initialFilters = { search: '', wiki: '', window: '' };
-const languageNames = new Intl.DisplayNames(['en'], { type: 'language' });
-const windowDate = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeZone: 'UTC' });
-const windowTime = new Intl.DateTimeFormat('en-GB', { timeStyle: 'short', timeZone: 'UTC' });
+const initialFilters = { search: '', wiki: '', window: defaultWindow };
 const number = new Intl.NumberFormat('en-US');
 const percent = new Intl.NumberFormat('en-US', {
   style: 'percent',
@@ -20,7 +18,7 @@ function articleKey({ title, wiki }) {
   return `${wiki}:${title}`;
 }
 
-function ArticleFilters({ filters, windows, wikis, onChange, onApply }) {
+function ArticleFilters({ filters, onChange, onApply }) {
   return (
     <form className="aa-filters" aria-label="Article filters" onSubmit={onApply}>
       <label className="aa-field">
@@ -32,22 +30,15 @@ function ArticleFilters({ filters, windows, wikis, onChange, onApply }) {
         <Globe size={19} aria-hidden="true" />
         <select name="wiki" aria-label="Wikipedia language" value={filters.wiki} onChange={onChange}>
           <option value="">All Languages</option>
-          {wikis.map((wiki) => (
-            <option key={wiki} value={wiki}>
-              {/^[a-z]{2,3}wiki$/.test(wiki) ? languageNames.of(wiki.slice(0, -4)) : wiki}
-            </option>
-          ))}
+          {Object.entries(languages).map(([wiki, label]) => <option key={wiki} value={wiki}>{label}</option>)}
         </select>
         <ChevronDown className="aa-chevron" size={16} aria-hidden="true" />
       </label>
       <label className="aa-field">
         <CalendarDays size={19} aria-hidden="true" />
         <select name="window" aria-label="Time window" value={filters.window} onChange={onChange}>
-          <option value="">Latest available</option>
-          {windows.map(({ start, end }) => (
-            <option key={start} value={start}>
-              {windowDate.format(new Date(start))}, {windowTime.format(new Date(start))}–{windowTime.format(new Date(end))} UTC
-            </option>
+          {windows.map(({ start, end }, index) => (
+            <option key={end} value={index}>Window {start} – {end} (5 min)</option>
           ))}
         </select>
         <ChevronDown className="aa-chevron" size={16} aria-hidden="true" />
@@ -74,7 +65,7 @@ function Metric({ icon: Icon, accent = 'blue', label, value, detail, direction, 
 }
 
 function TopArticles({ rows, selected, onSelect }) {
-  const step = Math.max(1, Math.ceil((rows[0]?.total ?? 0) / 5));
+  const step = Math.max(50, Math.ceil((rows[0]?.total ?? 0) / 250) * 50);
   const max = step * 5;
 
   return (
@@ -154,13 +145,12 @@ function TrendChart({ article }) {
   const top = 14;
   const bottom = 178;
   const maxEdits = Math.max(0, ...article.points.map(({ edits }) => edits));
-  const step = Math.max(1, Math.ceil(maxEdits / 5));
+  const step = Math.max(20, Math.ceil(maxEdits * 1.1 / 100) * 20);
   const yAt = (value) => bottom - value / (step * 5) * (bottom - top);
   const points = article.points.map(({ end, edits }, index) => ({
     x: left + index * (right - left) / Math.max(1, article.points.length - 1),
     y: yAt(edits),
     time: end,
-    label: windowTime.format(new Date(end)),
     edits,
   }));
   const line = points.map(({ x, y }) => `${x},${y}`).join(' ');
@@ -187,10 +177,10 @@ function TrendChart({ article }) {
             </g>
           );
         })}
-        {points.filter((_, index) => index % Math.ceil(points.length / 5) === 0).map(({ time, label, x }) => (
+        {points.map(({ time, x }) => (
           <g key={time}>
             <line className="aa-grid-line" x1={x} x2={x} y1={top} y2={bottom} />
-            <text x={x} y="200" textAnchor="middle">{label}</text>
+            <text x={x} y="200" textAnchor="middle">{time}</text>
           </g>
         ))}
         <path className="aa-axis-line" d={`M${left} ${top}V${bottom}H598`} />
@@ -257,7 +247,6 @@ function Rankings({ rows, selected, onSelect, sort, onSort }) {
 }
 
 export default function ArticlesAnalytics() {
-  const [metadata, setMetadata] = useState({ windows: [], wikis: [] });
   const [draft, setDraft] = useState(initialFilters);
   const [filters, setFilters] = useState(initialFilters);
   const [result, setResult] = useState(null);
@@ -273,10 +262,7 @@ export default function ArticlesAnalytics() {
 
     request
       .then((data) => {
-        if (!signal.aborted) {
-          setMetadata({ windows: data.windows, wikis: data.wikis });
-          setResult({ filters, data });
-        }
+        if (!signal.aborted) setResult({ filters, data });
       })
       .catch(() => {
         if (!signal.aborted) setResult({ filters, error: true });
@@ -299,7 +285,7 @@ export default function ArticlesAnalytics() {
 
   function updateDraft(event) {
     const { name, value } = event.target;
-    setDraft((current) => ({ ...current, [name]: value }));
+    setDraft((current) => ({ ...current, [name]: name === 'window' ? Number(value) : value }));
   }
 
   function applyFilters(event) {
@@ -323,16 +309,14 @@ export default function ArticlesAnalytics() {
           <p>Discover the most edited articles in finalized time windows.</p>
         </div>
       </header>
-      <ArticleFilters filters={draft} windows={metadata.windows} wikis={metadata.wikis}
-        onChange={updateDraft} onApply={applyFilters} />
+      <ArticleFilters filters={draft} onChange={updateDraft} onApply={applyFilters} />
       {!currentResult && <p className="aa-panel aa-empty" role="status">Loading articles…</p>}
       {currentResult?.error && (
         <div className="error" role="alert">
           Could not load articles. <button type="button" onClick={() => setFilters({ ...filters })}>Retry</button>
         </div>
       )}
-      {data && !data.window && <p className="aa-panel aa-empty">No article windows are available yet.</p>}
-      {data?.window && (
+      {data && (
         <>
           <div className="aa-metrics" aria-live="polite">
             <Metric icon={FileText} label="Articles in Results" value={number.format(data.total)}
@@ -341,6 +325,7 @@ export default function ArticlesAnalytics() {
               detail={change === undefined ? 'Selected window' : `${percent.format(change)} vs previous window`}
               direction={change} hint={hasArticleFilters ? 'Edits to matching articles' : 'All edits in the selected window'} />
             <Metric icon={Clock3} label="Window Size" value="5 min" detail="Event time" />
+            <Metric icon={Layers} accent="green" label="Watermark" value="2 min" detail="Late-data tolerance" />
           </div>
           <div className="aa-charts">
             <TopArticles rows={rows} selected={trendKey} onSelect={setSelected} />

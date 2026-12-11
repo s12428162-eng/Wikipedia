@@ -6,8 +6,6 @@ val sparkVersion = "3.5.3"
 lazy val root = (project in file("."))
   .settings(
     name := "WikiPulseSpark",
-    Compile / run / fork := true,
-    Compile / run / javaOptions += "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED",
 
     libraryDependencies ++= Seq(
       "org.apache.spark" %% "spark-core" % sparkVersion,
