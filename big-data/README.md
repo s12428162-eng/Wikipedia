@@ -87,7 +87,7 @@ Wikimedia EventStreams → Kafka Producer → Kafka → Spark Structured Streami
 
 The producer and replay tool both publish the same JSON format to `wikipedia-edits`. Each message contains the fields `id`, `title`, `user`, `wiki`, `bot`, `type`, `timestamp`, and `namespace`. `timestamp` is Wikimedia event time in Unix seconds. The Kafka record key combines the wiki and article title, and the producer retains only main-namespace Wikipedia edits.
 
-The Scala project under `spark/` provides the entry point and modules for ingestion and analytics. Dashboard results are currently displayed in the console. MongoDB integration will be handled separately by the storage module. The current backend dashboard API serves mock data.
+The Scala project under `spark/` processes Kafka events and writes dashboard aggregates to MongoDB. The current backend dashboard API still serves mock data, so the stored aggregates can be inspected directly in MongoDB.
 
 ### Run the Spark dashboard stream
 
@@ -104,21 +104,32 @@ sbt run
 | Environment variable | Default |
 |---|---|
 | `SPARK_MASTER` | `local[*]` when Spark's master is unset |
-| `SPARK_CHECKPOINT_DIR` | Required. The console query uses the `dashboard-v1-console` subdirectory. |
+| `SPARK_CHECKPOINT_DIR` | Required. MongoDB uses the `dashboard-v1` subdirectory. |
 | `KAFKA_BOOTSTRAP_SERVERS` | `localhost:9092` |
 | `KAFKA_TOPIC` | `wikipedia-edits` |
 | `KAFKA_STARTING_OFFSETS` | `earliest` on a new checkpoint |
 | `KAFKA_MAX_OFFSETS_PER_TRIGGER` | Unset. Set a positive limit to bound catch-up batches. |
+| `MONGODB_URI` | `mongodb://localhost:27017` |
+| `MONGODB_DATABASE` | `wikipulse` |
+| `MONGODB_DASHBOARD_COLLECTION` | `dashboard_windows` |
+
+Spark settings `spark.mongodb.write.connection.uri`, `spark.mongodb.write.database`, and `spark.mongodb.write.collection` take precedence over the matching environment variables.
 
 The Spark Structured Streaming pipeline reads Wikipedia events from Kafka, parses JSON, cleans and filters events, and uses Dataset and DataFrame transformations to calculate dashboard statistics.
 
-Spark uses five-minute event-time windows and a two-minute watermark. Finalized windows are displayed in the console. The last window can remain open when input stops.
+Spark writes finalized five-minute event-time windows after the two-minute watermark reaches the window end. The last window can remain open when input stops.
 
-The output includes overall and per-edition statistics, including `timestamp`, `windowStart`, `windowEnd`, `totalEdits`, `edits`, `botEdits`, `humanEdits`, and `unknownEditorEdits`.
+MongoDB stores one overall document per populated window and one document per known Wikipedia edition in that window. Overall documents have a null `code`. Edition documents include the wiki code (for example, `enwiki`) and normalized `language` (for example, `en`). `timestamp` is the window start in Unix seconds. `windowStart` and `windowEnd` are BSON dates. Counts include `totalEdits`, `edits`, `botEdits`, `humanEdits`, and `unknownEditorEdits`.
 
-Checkpointing allows the streaming query to resume its offsets and window state. Use separate checkpoint roots for independent runs.
+The sink replaces or inserts documents by a stable `_id` built from the window timestamp and edition code, with `all` used for the overall document. Retrying a write for the same window and edition keeps one document. Resume with the same checkpoint, Kafka topic, and MongoDB destination to recover offsets and window state. Use separate checkpoint roots and collections for independent replays.
 
-MongoDB storage and integration will be handled separately by the storage module. HLL++ results will be integrated once the HLL++ module is ready.
+To inspect the five most recent overall windows with the default Compose configuration, run from `big-data`:
+
+```powershell
+docker compose exec mongodb mongosh wikipulse --quiet --eval 'db.dashboard_windows.find({code: null}).sort({timestamp: -1}).limit(5).toArray()'
+```
+
+Read overall documents in ascending `timestamp` order for the edit activity series.
 
 
 ## Stop Services

@@ -1,5 +1,6 @@
 import analytics.DashboardAnalytics
 import common.{SparkConfig, WikipediaEvent}
+import storage.{MongoConfig, MongoSink}
 import streaming.{DataCleaner, EventSchema, KafkaReader}
 
 object Main {
@@ -12,12 +13,7 @@ object Main {
       val events = WikipediaEvent.asDataset(DataCleaner.clean(EventSchema.parse(messages)))
       val windows = DashboardAnalytics.aggregate(events.toDF())
 
-      val query = windows.writeStream
-        .format("console")
-        .outputMode("append")
-        .option("truncate", "false")
-        .option("checkpointLocation", checkpoint + "-console")
-        .start()
+      val query = MongoSink.start(windows, MongoConfig.from(spark), checkpoint)
       try query.awaitTermination()
       finally if (query.isActive) query.stop()
     } finally {
