@@ -17,6 +17,7 @@ const STREAM_URL =
 
 const TOPIC = "wikipedia-edits";
 const TARGET_EVENTS = 50000;
+const LIVE_MODE = process.argv.includes("--live");
 
 const DATA_DIR = new URL("../data/", import.meta.url);
 const DATA_FILE = new URL(
@@ -108,17 +109,22 @@ async function* receiveEvents() {
 // Main producer
 async function startProducer() {
     let savedIds = new Set();
+    let liveCount = 0;
 
     try {
-        await mkdir(DATA_DIR, { recursive: true });
+        if (!LIVE_MODE) {
+            await mkdir(DATA_DIR, { recursive: true });
 
-        savedIds = await loadSavedIds();
+            savedIds = await loadSavedIds();
 
-        console.log(`Previously saved: ${savedIds.size}`);
+            console.log(`Previously saved: ${savedIds.size}`);
 
-        if (savedIds.size >= TARGET_EVENTS) {
-            console.log("Target already reached");
-            return;
+            if (savedIds.size >= TARGET_EVENTS) {
+                console.log("Target already reached");
+                return;
+            }
+        } else {
+            console.log("Live Streaming Mode");
         }
 
         await producer.connect();
@@ -162,15 +168,32 @@ async function startProducer() {
                 "utf8"
             );
 
-            savedIds.add(event.id);
+         savedIds.add(event.id);
 
-            console.log(
-                `[${savedIds.size}/${TARGET_EVENTS}] ${event.wiki} | ${event.title}`
-            );
+if (LIVE_MODE) {
+    liveCount++;
 
-            if (savedIds.size >= TARGET_EVENTS) break;
+    if (savedIds.size > 10000) {
+        savedIds.delete(savedIds.values().next().value);
+    }
+
+    console.log(
+        `[LIVE ${liveCount}] ${event.wiki} | ${event.title}`
+    );
+} else {
+    await appendFile(
+        DATA_FILE,
+        message + "\n",
+        "utf8"
+    );
+
+    console.log(
+        `[${savedIds.size}/${TARGET_EVENTS}] ${event.wiki} | ${event.title}`
+    );
+
+    if (savedIds.size >= TARGET_EVENTS) break;
+}
         }
-
     } catch (error) {
         console.error("Producer error:", error.message);
         process.exitCode = 1;
@@ -179,7 +202,11 @@ async function startProducer() {
         controller.abort();
         await producer.disconnect();
 
-        console.log(`Total saved events: ${savedIds.size}`);
+       console.log(
+        LIVE_MODE
+        ? `Total live events sent: ${liveCount}`
+        : `Total saved events: ${savedIds.size}`
+);
     }
 }
 
