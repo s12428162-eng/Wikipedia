@@ -1,75 +1,17 @@
 # Articles Analytics API
 
-The Express backend serves all three endpoints under `/api/articles`. Responses use JSON. The development dataset contains seven finalized five-minute windows.
+The Express backend reads Spark Batch results from the MongoDB collection `article_window_stats`. Set `MONGODB_URI` and `MONGODB_DATABASE` to match the Spark job. The defaults are `mongodb://localhost:27017` and `wikipulse`.
 
-| Method and path | Behavior |
+| Endpoint | Behavior |
 | --- | --- |
-| `GET /api/articles/top` | Ranks articles by the number of edits in the selected window. |
-| `GET /api/articles/search` | Finds articles whose titles contain `search` and returns the ranked matches. |
-| `GET /api/articles/trends` | Returns the chronological edit counts for one article. |
+| `GET /api/articles/top` | Returns the most edited articles in the selected window. |
+| `GET /api/articles/search` | Ranks articles whose titles contain the search text. |
+| `GET /api/articles/trends` | Returns edit counts for an article across available windows. |
 
-## Query parameters
+Top and search accept `wiki`, `window`, and `limit`. Omit `wiki`, or pass `all`, to include all wikis. For `window`, pass the ISO UTC start returned by the API or its zero-based index in the sorted windows list. Omitting it selects the latest available window. The limit defaults to 10 for top and 100 for search and may range from 1 to 100. Search also accepts a case-insensitive literal substring in `search`.
 
-| Parameter | Endpoints | Type and default |
-| --- | --- | --- |
-| `wiki` | All | Optional wiki code, such as `enwiki`. Omit it, pass an empty string, or pass `all` to include all wikis. Provide a wiki code if the same title exists in multiple wikis. |
-| `window` | Top, search | Zero-based integer index from `0` to `6`. Defaults to `2`, the 10:05–10:10 window. |
-| `limit` | Top, search | Integer from `1` to `100`. Defaults to `10` for top and `100` for search. |
-| `search` | Search | Optional title substring. An empty string or an omitted value matches all titles. |
-| `title` | Trends | Required full title. |
+Top and search return `articles`, `total`, `window`, `totalEdits`, `previousTotalEdits`, `windows`, and `wikis`. Each article includes `title`, `wiki`, `chartTitle`, `total`, and `rank`. Counts cover all matching records before the result limit. `previousTotalEdits` compares the same filters against the previous available window and is null when there is no previous window. If there are no stored windows, the default request returns empty arrays and a null window.
 
-The API trims text and matches titles, search terms, and wiki codes case-insensitively. An unknown wiki yields an empty ranking or a missing article for trends.
+Trends requires a full `title` and accepts `wiki` to resolve titles shared by multiple wikis. It returns `title`, `wiki`, and `points`, each with ISO UTC `start` and `end` timestamps and an `edits` count. Available windows with no record for the article have zero edits.
 
-## Ranking response
-
-Top and search use the same HTTP 200 response shape. Results sort by descending edits, then by title when edit counts tie. For example, `GET /api/articles/search?search=python&wiki=enwiki&window=2` returns
-
-```json
-{
-  "articles": [
-    {
-      "title": "Python (programming language)",
-      "wiki": "enwiki",
-      "chartTitle": "Python (programming)",
-      "total": 164,
-      "rank": 1
-    }
-  ],
-  "total": 1,
-  "window": { "index": 2, "start": "10:05", "end": "10:10" },
-  "totalEdits": 164,
-  "previousTotalEdits": 152
-}
-```
-
-Each row's `total` is its edit count in the selected window, and `rank` starts at 1. The response's `total` counts all matching articles before applying `limit`. The edit totals also cover all matches before the limit. When a request covers all wikis and titles, edit totals use the dataset's full window counts. `previousTotalEdits` is `null` for window `0`. With no matches, `articles` is empty and the selected window's edit total is zero.
-
-## Trend response
-
-`GET /api/articles/trends?title=Wikipedia&wiki=enwiki` returns HTTP 200 with one entry per available window.
-
-```json
-{
-  "title": "Wikipedia",
-  "wiki": "enwiki",
-  "points": [
-    { "start": "09:55", "end": "10:00", "edits": 98 },
-    { "start": "10:00", "end": "10:05", "edits": 125 },
-    { "start": "10:05", "end": "10:10", "edits": 142 },
-    { "start": "10:10", "end": "10:15", "edits": 160 },
-    { "start": "10:15", "end": "10:20", "edits": 168 },
-    { "start": "10:20", "end": "10:25", "edits": 175 },
-    { "start": "10:25", "end": "10:30", "edits": 166 }
-  ]
-}
-```
-
-## Errors
-
-Errors use `{ "success": false, "error": "Article not found" }`, with the message determined by the request.
-
-| Status | Cause |
-| --- | --- |
-| `400` | Invalid or repeated supported query parameter, missing trend title, or a trend title that needs a wiki code. |
-| `404` | No article matches the trend title and wiki. |
-| `500` | Unexpected server error. |
+Invalid parameters or ambiguous article titles return HTTP 400. An unknown article in a trends request returns HTTP 404.

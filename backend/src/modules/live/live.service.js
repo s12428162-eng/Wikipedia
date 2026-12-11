@@ -1,42 +1,6 @@
+import { getKafkaSnapshot } from "../../config/kafkaConsumer.js";
+import { checkMongoConnection } from "../../config/database.js";
 
-import {
-  initialEvents,
-  nextEvent,
-  initialStats,
-} from "../../data/mockLive.js";
-
-let events = initialEvents();
-
-const statistics = {
-  ...initialStats,
-  eventsPerSecond: 0.5,
-};
-
-const MAX_EVENTS = 500;
-
-// Generate a new simulated event every 2 seconds
-function generateEvent() {
-  const newEvent = nextEvent();
-
-  events.unshift(newEvent);
-
-  if (events.length > MAX_EVENTS) {
-    events.pop();
-  }
-
-  statistics.totalEvents++;
-
-  if (newEvent.bot) {
-    statistics.botEvents++;
-  } else {
-    statistics.humanEvents++;
-  }
-}
-
-const timer = setInterval(generateEvent, 2000);
-timer.unref();
-
-// Get events with search, filtering and sorting
 export async function getLiveEvents(query = {}) {
   const {
     search = "",
@@ -46,51 +10,35 @@ export async function getLiveEvents(query = {}) {
     sort = "desc",
   } = query;
 
-  let result = [...events];
+  let { events: result } = getKafkaSnapshot();
 
-  // Search by article title or editor
   if (search) {
     const keyword = String(search).trim().toLowerCase();
 
-    result = result.filter(function (event) {
-      return (
-        event.title.toLowerCase().includes(keyword) ||
-        event.user.toLowerCase().includes(keyword)
-      );
-    });
+    result = result.filter((event) =>
+      String(event.title).toLowerCase().includes(keyword) ||
+      String(event.user).toLowerCase().includes(keyword)
+    );
   }
 
-  // Filter by Wikipedia language
   if (wiki !== "all") {
-    result = result.filter(function (event) {
-      return event.wiki === wiki;
-    });
+    result = result.filter((event) => event.wiki === wiki);
   }
 
-  // Filter bot events
   if (String(bot) === "true") {
-    result = result.filter(function (event) {
-      return event.bot === true;
-    });
+    result = result.filter((event) => event.bot === true);
   }
 
-  // Filter human events
   if (String(bot) === "false") {
-    result = result.filter(function (event) {
-      return event.bot === false;
-    });
+    result = result.filter((event) => event.bot === false);
   }
 
-  // Sort events by timestamp
-  result.sort(function (a, b) {
-    if (sort === "asc") {
-      return a.timestamp - b.timestamp;
-    }
+  result.sort((a, b) =>
+    sort === "asc"
+      ? a.timestamp - b.timestamp
+      : b.timestamp - a.timestamp
+  );
 
-    return b.timestamp - a.timestamp;
-  });
-
-  // Limit returned events
   const safeLimit = Math.min(
     Math.max(parseInt(limit, 10) || 15, 1),
     100
@@ -102,29 +50,58 @@ export async function getLiveEvents(query = {}) {
   };
 }
 
-// Get stream status and statistics
-export async function getLiveStatus() {
-  const humanPercentage =
-    (statistics.humanEvents / statistics.totalEvents) * 100;
+async function getSparkStatus() {
+  try {
+    const baseUrl = (
+      process.env.SPARK_UI_URL || "http://localhost:4040"
+    ).replace(/\/+$/, "");
 
-  const botPercentage =
-    (statistics.botEvents / statistics.totalEvents) * 100;
+    const response = await fetch(`${baseUrl}/StreamingQuery/`, {
+      signal: AbortSignal.timeout(2000),
+    });
+
+    if (!response.ok) return "Unknown";
+
+    const html = await response.text();
+
+    const running =
+      /<td>\s*wikipulse-dashboard\s*<\/td>\s*<td>\s*RUNNING\s*<\/td>/i.test(html);
+
+    return running ? "Online" : "Offline";
+  } catch {
+    return "Unknown";
+  }
+}
+
+export async function getLiveStatus() {
+  const { statistics, connected, lastUpdated } =
+    getKafkaSnapshot();
+
+  const [mongoOnline, sparkStatus] = await Promise.all([
+    checkMongoConnection(),
+    getSparkStatus(),
+  ]);
+
+  const total = statistics.totalEvents;
+
+  const percentage = (count) =>
+    total ? Number(((count / total) * 100).toFixed(2)) : 0;
 
   return {
-    status: "demo",
+    status: connected ? "running" : "disconnected",
 
     statistics: {
       ...statistics,
-      humanPercentage: Number(humanPercentage.toFixed(2)),
-      botPercentage: Number(botPercentage.toFixed(2)),
+      humanPercentage: percentage(statistics.humanEvents),
+      botPercentage: percentage(statistics.botEvents),
     },
 
     pipeline: {
-      kafka: "demo",
-      spark: "demo",
-      mongodb: "demo",
+      kafka: connected ? "Online" : "Offline",
+      spark: sparkStatus,
+      mongodb: mongoOnline ? "Online" : "Offline",
     },
 
-    lastUpdated: new Date().toISOString(),
+    lastUpdated,
   };
 }
