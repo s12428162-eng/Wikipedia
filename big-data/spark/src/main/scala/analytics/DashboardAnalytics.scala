@@ -1,5 +1,6 @@
 package analytics
 
+import evaluation.HyperLogLog
 import org.apache.spark.sql.DataFrame
 import org.apache.spark.sql.functions._
 
@@ -14,7 +15,8 @@ object DashboardAnalytics {
         count(lit(1)).as("totalEdits"),
         count(when(col("bot") === true, lit(1))).as("botEdits"),
         count(when(col("bot") === false, lit(1))).as("humanEdits"),
-        count(when(col("bot").isNull, lit(1))).as("unknownEditorEdits")
+        count(when(col("bot").isNull, lit(1))).as("unknownEditorEdits"),
+        HyperLogLog.streamingApproxCount()
       )
       .select(
         col("window.start").as("windowStart"),
@@ -26,7 +28,8 @@ object DashboardAnalytics {
         col("totalEdits").as("edits"),
         col("botEdits"),
         col("humanEdits"),
-        col("unknownEditorEdits")
+        col("unknownEditorEdits"),
+        col("estimatedUniqueEditors")
       )
   }
 }

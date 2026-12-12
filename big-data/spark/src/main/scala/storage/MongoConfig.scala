@@ -14,7 +14,7 @@ object MongoConfig {
     MongoConfig(
       uri = setting("connection.uri", "MONGODB_URI", "mongodb://localhost:27017"),
       database = setting("database", "MONGODB_DATABASE", "wikipulse"),
-      collection = setting("collection", "MONGODB_DASHBOARD_COLLECTION", "dashboard_windows")
+      collection = setting("collection", "MONGODB_DASHBOARD_COLLECTION", "dashboard_windows_hll_v2")
     )
   }
 }
