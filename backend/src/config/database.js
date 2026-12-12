@@ -21,7 +21,7 @@ export function getArticleStats() {
 
 export function getDashboardWindows() {
   return getDatabase().collection(
-    process.env.MONGODB_DASHBOARD_COLLECTION || "dashboard_windows"
+   process.env.MONGODB_DASHBOARD_COLLECTION || "dashboard_windows_hll_v2"
   );
 }
 export async function checkMongoConnection() {

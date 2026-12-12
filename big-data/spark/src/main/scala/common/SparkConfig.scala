@@ -12,8 +12,7 @@ object SparkConfig {
       ))
     val path = new Path(root)
     require(path.isAbsolute, "SPARK_CHECKPOINT_DIR must be an absolute path or filesystem URI")
-    new Path(path, "dashboard-v1").toString
-  }
+    new Path(path, "dashboard-v2").toString }
 
   def session(): SparkSession = {
     val config = new SparkConf()

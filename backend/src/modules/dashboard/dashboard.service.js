@@ -77,6 +77,11 @@ async function readDashboard(query = {}) {
   const languages = [...languageMap.values()]
     .sort((a, b) => b.edits - a.edits);
 
+    const uniqueEditors =
+  latest?.estimatedUniqueEditors == null
+    ? null
+    : Number(latest.estimatedUniqueEditors);
+
   const summary = {
     totalEdits,
     botEdits,
@@ -84,7 +89,9 @@ async function readDashboard(query = {}) {
     unknownEditorEdits: totalEdits - botEdits - humanEdits,
     activeLanguages: languages.filter(l => l.edits > 0).length,
     editsPerSecond: Number((totalEdits / seconds).toFixed(2)),
-    uniqueEditors: null,
+    uniqueEditors,
+uniqueEditorsWindowStart: latest?.windowStart ?? null,
+uniqueEditorsWindowEnd: latest?.windowEnd ?? null,
     languages,
     source: "mongodb",
     rangeStart: start,
@@ -94,7 +101,9 @@ async function readDashboard(query = {}) {
   const windows = overall.map((row) => ({
     timestamp: Number(row.timestamp),
     edits: Number(row.edits),
-    editors: null,
+    editors: row.estimatedUniqueEditors == null
+  ? null
+  : Number(row.estimatedUniqueEditors),
   })).sort((a, b) => a.timestamp - b.timestamp);
 
   return { summary, languages, windows };
@@ -120,18 +129,20 @@ export async function getDashboardBotHuman(query = {}) {
 }
 
 export async function getDashboardActivity(query = {}) {
-  const { windows } = await readDashboard(query);
+  const { windows, summary } = await readDashboard(query);
 
   return {
     windows,
-    estimatedUniqueEditors: null,
+    estimatedUniqueEditors: summary.uniqueEditors,
   };
 }
 
 export async function getDashboardEditors(query = {}) {
-  validateRange(query.range);
+  const { summary } = await readDashboard(query);
 
   return {
-    estimatedUniqueEditors: null,
+    estimatedUniqueEditors: summary.uniqueEditors,
+    windowStart: summary.uniqueEditorsWindowStart,
+    windowEnd: summary.uniqueEditorsWindowEnd,
   };
 }

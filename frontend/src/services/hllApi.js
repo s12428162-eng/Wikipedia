@@ -1,77 +1,106 @@
-const baseUrl = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/+$/, '');
+import { getData } from "./api";
 
-async function request(path, { signal, body } = {}) {
-  let response;
-  try {
-    response = await fetch(`${baseUrl}/v1/hll${path}`, {
-      signal,
-      ...(body && {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      }),
-    });
-  } catch (error) {
-    if (signal?.aborted) throw error;
-    throw Object.assign(new Error('Could not connect to the evaluation API.', { cause: error }), {
-      code: 'NETWORK_ERROR',
-    });
-  }
+const HLL_BASE = "/v1/hll";
 
-  let payload;
-  try {
-    payload = await response.json();
-  } catch (error) {
-    if (signal?.aborted) throw error;
-    const message = response.ok ? 'The evaluation API returned invalid JSON.' : `Evaluation request failed (HTTP ${response.status}).`;
-    throw Object.assign(new Error(message, { cause: error }), {
-      code: 'INVALID_JSON',
-      status: response.status,
-    });
-  }
+// ==============================
+// Shared Request
+// ==============================
 
-  if (!response.ok || payload?.success === false) {
-    const error = payload?.error;
-    const message = error?.message ?? (typeof error === 'string' ? error : `Evaluation request failed (HTTP ${response.status}).`);
-    throw Object.assign(new Error(message), {
-      code: error?.code ?? 'HTTP_ERROR',
-      details: error?.details,
-      status: response.status,
-    });
-  }
-  if (payload?.success !== true || !Object.hasOwn(payload, 'data')) {
-    throw Object.assign(new Error('The evaluation API returned an unexpected response.'), {
-      code: 'INVALID_RESPONSE',
-      status: response.status,
-    });
-  }
-  return payload;
+async function request(path, { signal, params = {} } = {}) {
+
+    const payload = await getData(
+        `${HLL_BASE}${path}`,
+        {
+            signal,
+            params
+        }
+    );
+
+    if (payload?.success !== true) {
+
+        throw new Error(
+            payload?.error?.message ||
+            "Failed to retrieve evaluation data."
+        );
+    }
+
+    if (!Object.hasOwn(payload, "data")) {
+
+        throw new Error(
+            "Invalid evaluation API response."
+        );
+    }
+
+    return payload;
 }
+
+// ==============================
+// Evaluation Summary
+// ==============================
 
 export function getEvaluation(datasetSize, signal) {
-  return request(`/evaluation?datasetSize=${encodeURIComponent(datasetSize)}`, { signal });
+
+    return request("/evaluation", {
+        signal,
+        params: { datasetSize }
+    });
 }
+
+// ==============================
+// All Evaluation Results
+// ==============================
 
 export function getEvaluationResults(datasetSize, signal) {
-  return request(`/evaluation/results?datasetSize=${encodeURIComponent(datasetSize)}`, { signal });
+
+    return request("/evaluation/results", {
+        signal,
+        params: { datasetSize }
+    });
 }
 
-export function simulateEvaluation(datasetSize, signal) {
-  return request('/evaluation/simulate', { signal, body: { datasetSize } });
-}
+// ==============================
+// Accuracy Chart
+// ==============================
 
 export function getAccuracy(signal) {
-  return request('/accuracy', { signal });
+
+    return request("/accuracy", {
+        signal
+    });
 }
+
+// ==============================
+// Accuracy by Dataset Size
+// ==============================
 
 export function getAccuracyPoint(datasetSize, signal) {
-  return request(`/accuracy/${encodeURIComponent(datasetSize)}`, { signal });
+
+    return request(
+        `/accuracy/${encodeURIComponent(datasetSize)}`,
+        { signal }
+    );
 }
+
+// ==============================
+// Memory Comparison
+// ==============================
 
 export function getMemory(datasetSize, signal) {
-  return request(`/memory?datasetSize=${encodeURIComponent(datasetSize)}`, { signal });
+
+    return request("/memory", {
+        signal,
+        params: { datasetSize }
+    });
 }
 
+// ==============================
+// Execution Time Comparison
+// ==============================
+
 export function getExecutionTime(datasetSize, signal) {
-  return request(`/execution-time?datasetSize=${encodeURIComponent(datasetSize)}`, { signal });
+
+    return request("/execution-time", {
+        signal,
+        params: { datasetSize }
+    });
 }

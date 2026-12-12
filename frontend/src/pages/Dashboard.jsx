@@ -17,7 +17,7 @@ const num = (n) => n == null ? "N/A" : Number(n).toLocaleString("en-US");  const
     if (!summary) return null;
     return [
       { icon: Activity, title: "Total Edits", value: num(summary.totalEdits), accent: "blue", detail: "Across all wikis" },
-      { icon: Users, title: "Estimated Unique Editors (HLL++)", value: num(summary.uniqueEditors), accent: "purple", detail: "HyperLogLog++ estimate" },
+      { icon: Users, title: "Estimated Unique Editors (HLL++)", value: num(summary.uniqueEditors), accent: "purple", detail: "Latest finalized 5-minute window"  },
       { icon: Globe, title: "Active Languages", value: summary.activeLanguages, accent: "green", detail: "Wikis with recent edits" },
       { icon: Zap, title: "Edits Per Second", value: Number(summary.editsPerSecond).toFixed(2), accent: "pink", detail: "Average rate in selected range" },
     ];
